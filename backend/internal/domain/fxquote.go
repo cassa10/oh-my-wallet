@@ -1,0 +1,35 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type FXKind string
+
+const (
+	FXOficial FXKind = "oficial"
+	FXMEP     FXKind = "mep"
+	FXCCL     FXKind = "ccl"
+	FXCripto  FXKind = "cripto"
+	FXBlue    FXKind = "blue"
+)
+
+// FXQuote is an FXRate of one kind, as quoted by one source at one time.
+type FXQuote struct {
+	Kind FXKind
+	FXRate
+	Source   string
+	QuotedAt time.Time
+}
+
+// FXRateRepo is the persistence port for FX quotes.
+type FXRateRepo interface {
+	// Save is idempotent per (Kind, Source, QuotedAt): a repeat overwrites Buy and Sell.
+	Save(ctx context.Context, q FXQuote) error
+	// Latest returns the most recent quote of kind, or ErrNotFound.
+	Latest(ctx context.Context, kind FXKind) (FXQuote, error)
+}

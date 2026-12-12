@@ -1,0 +1,109 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
+
+	"github.com/cassa10/oh-my-wallet/backend/internal/domain"
+)
+
+// testPool connects to TEST_DATABASE_URL and wipes the data tables (keeping
+// the default user), so the database must be disposable: its name has to end
+// in _test. Skips when unset so plain `go test` needs no DB, but fails in CI.
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_DATABASE_URL must be set in CI")
+		}
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var name string
+	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(name, "_test") {
+		t.Fatalf("refusing to wipe database %q: its name must end in _test", name)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		TRUNCATE fx_rates, prices, transactions, assets, platforms RESTART IDENTITY;
+		DELETE FROM users WHERE id <> 1`); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+func dec(t *testing.T, s string) decimal.Decimal {
+	t.Helper()
+	d, err := decimal.NewFromString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestMigrateSeedsDefaultUser(t *testing.T) {
+	pool := testPool(t)
+	var id int64
+	if err := pool.QueryRow(context.Background(), "SELECT min(id) FROM users").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if id != 1 {
+		t.Errorf("default user id = %d, want 1", id)
+	}
+}
+
+func TestFXRateRepo(t *testing.T) {
+	ctx := context.Background()
+	repo := NewFXRateRepo(testPool(t))
+	t0 := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+
+	if _, err := repo.Latest(ctx, domain.FXMEP); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("empty Latest err = %v, want ErrNotFound", err)
+	}
+
+	// Precision a float64 cannot hold must survive the roundtrip.
+	old := domain.FXQuote{Kind: domain.FXMEP, FXRate: domain.FXRate{Buy: dec(t, "1100.5"), Sell: dec(t, "1110.25")}, Source: "a", QuotedAt: t0}
+	want := domain.FXQuote{Kind: domain.FXMEP, FXRate: domain.FXRate{Buy: dec(t, "1234567890.123456789012"), Sell: dec(t, "0.000000000001")}, Source: "b", QuotedAt: t0.Add(time.Hour)}
+	other := domain.FXQuote{Kind: domain.FXCCL, FXRate: domain.FXRate{Buy: dec(t, "1"), Sell: dec(t, "2")}, Source: "a", QuotedAt: t0.Add(2 * time.Hour)}
+	for _, q := range []domain.FXQuote{want, old, other} {
+		if err := repo.Save(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := repo.Latest(ctx, domain.FXMEP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != want.Kind || got.Source != want.Source || !got.QuotedAt.Equal(want.QuotedAt) ||
+		!got.Buy.Equal(want.Buy) || !got.Sell.Equal(want.Sell) {
+		t.Errorf("Latest = %+v, want %+v", got, want)
+	}
+
+	// Same (kind, source, quoted_at) overwrites instead of failing.
+	want.Buy = dec(t, "1300")
+	if err := repo.Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = repo.Latest(ctx, domain.FXMEP); !got.Buy.Equal(want.Buy) {
+		t.Errorf("Buy after resave = %s, want %s", got.Buy, want.Buy)
+	}
+}
