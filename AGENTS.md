@@ -6,7 +6,7 @@ Fuente única de instrucciones para agentes (Claude Code, Codex, etc.). Mantener
 App personal de finanzas (luego pareja y amigos). Portafolio (acciones de broker, CEDEARs, bonos, crypto por plataforma), balance ARS/USD (oficial, MEP, CCL, cripto), salarios vs inflación AR/EEUU. Sin login por ahora; diseñada para JWT a futuro.
 
 ## Stack
-- Backend: Go (stdlib `net/http`), PostgreSQL, `pgx`, migraciones en `backend/migrations`.
+- Backend: Go (router `go-chi/chi/v5`), PostgreSQL, `pgx`, migraciones en `backend/migrations`.
 - Frontend: React + TypeScript + Vite, `frontend/`.
 - Versiones: solo LTS o estables con soporte activo. Verificar antes de agregar o actualizar (endoflife.date / docs oficiales).
 
