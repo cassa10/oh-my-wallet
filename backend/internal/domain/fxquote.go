@@ -26,6 +26,13 @@ type FXQuote struct {
 	QuotedAt time.Time
 }
 
+// FXProvider is the port to one external FX source.
+type FXProvider interface {
+	Name() string
+	// Fetch returns quotes only for the kinds this provider supports.
+	Fetch(ctx context.Context, kinds []FXKind) ([]FXQuote, error)
+}
+
 // FXRateRepo is the persistence port for FX quotes.
 type FXRateRepo interface {
 	// Save is idempotent per (Kind, Source, QuotedAt): a repeat overwrites Buy and Sell.
