@@ -24,3 +24,6 @@ Thumbs.db
 
 # Agents local state
 .claude/settings.local.json
+
+# Índice local de CodeGraph
+/.codegraph/

@@ -10,6 +10,27 @@ Estado: en construcción. Instrucciones para agentes y convenciones en [AGENTS.m
 
 Los comandos de build, test y ejecución se agregan al scaffoldear el proyecto.
 
+## MCP de Codex para desarrollo local
+
+Abrí la raíz como proyecto de confianza después de revisar [la configuración](.codex/config.toml).
+Instalá la CLI de [CodeGraph](https://github.com/colbymchenry/codegraph) en el PATH
+(versión probada 1.6.2). En PowerShell, desde la raíz:
+
+```powershell
+$env:DO_NOT_TRACK = "1"
+codegraph init
+codegraph status
+codex mcp list
+```
+
+El índice queda en `.codegraph/` y se puede regenerar con `codegraph index`.
+No hace falta ejecutar `codegraph install` ni registrar servidores globales.
+
+Playwright MCP queda desactivado mientras no haya frontend. Cuando exista una web
+en Docker, reemplazá `miapp-web-1` por su contenedor en el TOML, cambiá
+`enabled` a `true` y levantá la web antes de abrir Codex. Usá
+`http://localhost:<puerto-interno>` desde el navegador aislado y datos de prueba.
+
 ## Fuentes de datos
 
 Las cotizaciones las obtiene un job programado; los requests de usuario no llaman a las fuentes.
