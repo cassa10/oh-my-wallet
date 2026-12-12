@@ -40,7 +40,10 @@ func TestParseFXInterval(t *testing.T) {
 		wantErr bool
 	}{
 		{"empty defaults to 12h", "", 12 * time.Hour, false},
-		{"valid", "30m", 30 * time.Minute, false},
+		{"valid", "24h", 24 * time.Hour, false},
+		{"minimum 6h", "6h", 6 * time.Hour, false},
+		{"just below minimum", "5h59m", 0, true},
+		{"one minute", "1m", 0, true},
 		{"invalid duration", "soon", 0, true},
 		{"zero", "0", 0, true},
 		{"zero with unit", "0s", 0, true},
