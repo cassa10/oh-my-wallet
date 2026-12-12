@@ -12,6 +12,23 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          # Throwaway credentials for the ephemeral CI database, not a secret.
+          POSTGRES_USER: omw
+          POSTGRES_PASSWORD: omw
+          POSTGRES_DB: omw_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U omw -d omw_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://omw:omw@localhost:5432/omw_test?sslmode=disable
     defaults:
       run:
         working-directory: backend

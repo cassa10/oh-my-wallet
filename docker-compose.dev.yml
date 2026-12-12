@@ -1,0 +1,32 @@
+# DEV ONLY. Usar: docker compose -f docker-compose.dev.yml up --build
+# OMW_ENC_KEY tiene un default de desarrollo: NUNCA usar con datos reales.
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
+    volumes:
+      # PG 18 image keeps PGDATA in a versioned subdir of /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: on-failure
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      OMW_ENC_KEY: ${OMW_ENC_KEY:-ZGV2LW9ubHkta2V5LTAxMjM0NTY3ODlhYmNkZWYteHk=}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+
+volumes:
+  pgdata:
