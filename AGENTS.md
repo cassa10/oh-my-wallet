@@ -33,7 +33,7 @@ Deben existir antes de cerrar un PR:
 - `cd backend && go vet ./... && go test ./...` (sin Go local: `docker run --rm -v "$PWD/backend:/src" -w /src golang:1.27.5 go test ./...`)
 - Integración (`internal/adapter/postgres`): con `TEST_DATABASE_URL` apuntando a una DB descartable (los tests hacen TRUNCATE); sin la variable se saltean. Ej: `docker run -d --rm --name omw-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=omw -e POSTGRES_PASSWORD=omw -e POSTGRES_DB=omw_test postgres:18.7` y `TEST_DATABASE_URL='postgres://omw:omw@localhost:5432/omw_test?sslmode=disable' go test ./...`
 - `cd frontend && npm ci && npm test && npm run build`
-- `cp .env.example .env` (completar los CAMBIAR) y `docker compose up --build` (Postgres + api; la api migra al arrancar; `/healthz` en `127.0.0.1:8080`). Web: pendiente
+- `cp .env.example .env` (completar los CAMBIAR) y `docker compose up --build` (prod, exige `.env`; dev: `docker compose -f docker-compose.dev.yml up --build` con clave de desarrollo por default) (Postgres + api; la api migra al arrancar; `/healthz` en `127.0.0.1:8080`). Web: pendiente
 
 ## Git y PRs
 - `main` protegida: no push directo. Todo cambio por PR con CI verde.
