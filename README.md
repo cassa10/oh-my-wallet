@@ -9,3 +9,23 @@ Estado: en construcción. Instrucciones para agentes y convenciones en [AGENTS.m
 - Frontend: React, TypeScript, Vite
 
 Los comandos de build, test y ejecución se agregan al scaffoldear el proyecto.
+
+## Fuentes de datos
+
+Las cotizaciones las obtiene un job programado; los requests de usuario no llaman a las fuentes.
+
+- [DolarApi](https://dolarapi.com): fuente principal, citar DolarApi.
+- [ArgentinaDatos](https://argentinadatos.com)
+- [Bluelytics](https://bluelytics.com.ar): datos bajo CC BY 4.0 (fuente: https://bluelytics.com.ar/acerca), citar Bluelytics. Aporta solo blue.
+
+Orden de fallback por tipo de cotización: dolarapi → bluelytics → argentinadatos. En esta app, Bluelytics solo aporta blue. Los nombres en minúscula (`dolarapi`, `bluelytics`, `argentinadatos`) son el valor `source` guardado en la base.
+
+Frecuencia: el job consulta al arrancar y luego cada `OMW_FX_INTERVAL` (default `12h`). Tras un fallo, reintenta a 30 min, 1 h, 2 h y 4 h (con hasta 10% de jitter); máximo 4 reintentos por ciclo. El intervalo se cuenta desde que termina el ciclo, reintentos incluidos. Si un tipo no tiene cotización en ninguna fuente, cuenta como fallo. DolarApi y ArgentinaDatos sugieren una consulta por serie cada 3 horas ([DolarApi](https://dolarapi.com/docs/uso.html), [ArgentinaDatos](https://argentinadatos.com/docs/uso.html)). Sin verificar: la frecuencia de Bluelytics.
+
+`OMW_FX_PROVIDERS`: `off` es el default; en dev, `docker-compose.dev.yml` fija mock; `real` consulta las fuentes; para activarlo, `OMW_FX_PROVIDERS=real`; `mock` genera valores fijos de prueba con `source=mock`. No son cotizaciones reales. Advertencia: `mock` escribe en la base con `source=mock`, y la lectura de la última cotización no filtra por fuente; no usarlo fuera de dev; no reutilizar una base con filas mock para `real`. Un valor inválido en `OMW_FX_PROVIDERS` u `OMW_FX_INTERVAL` (no parseable o intervalo <= 0) impide arrancar la API.
+
+Sin verificar: mapeo `bolsa`=MEP y `contadoconliqui`=CCL de DolarApi.
+
+Para ArgentinaDatos, el mapeo sí está confirmado en su doc: https://argentinadatos.com/docs/operations/get-cotizaciones-dolares-casa.md
+
+Sin verificar: los términos de las fuentes subyacentes que DolarApi y ArgentinaDatos agregan.
