@@ -35,7 +35,7 @@ func (r *FXRateRepo) Latest(ctx context.Context, kind domain.FXKind) (domain.FXQ
 	q := domain.FXQuote{Kind: kind}
 	err := r.pool.QueryRow(ctx, `
 		SELECT buy, sell, source, quoted_at FROM fx_rates
-		WHERE kind = $1 ORDER BY quoted_at DESC LIMIT 1`, kind).
+		WHERE kind = $1 ORDER BY quoted_at DESC, id DESC LIMIT 1`, kind).
 		Scan(&q.Buy, &q.Sell, &q.Source, &q.QuotedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.FXQuote{}, domain.ErrNotFound
