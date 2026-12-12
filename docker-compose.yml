@@ -23,6 +23,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
       OMW_ENC_KEY: ${OMW_ENC_KEY:?set it in .env}
+      OMW_FX_PROVIDERS: ${OMW_FX_PROVIDERS:-off}
+      OMW_FX_INTERVAL: ${OMW_FX_INTERVAL:-12h}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
 

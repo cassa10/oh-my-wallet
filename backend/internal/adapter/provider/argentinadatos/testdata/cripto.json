@@ -1,0 +1,5 @@
+[
+  {"casa": "cripto", "compra": 1500.01, "venta": 1510.02, "fecha": "2030-03-01"},
+  {"casa": "cripto", "compra": 1501.03, "venta": 1511.04, "fecha": "2030-03-02"},
+  {"casa": "cripto", "compra": 1502.05, "venta": 1512.06, "fecha": "2030-03-07"}
+]

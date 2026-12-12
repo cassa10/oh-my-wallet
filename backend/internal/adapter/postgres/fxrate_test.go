@@ -107,3 +107,24 @@ func TestFXRateRepo(t *testing.T) {
 		t.Errorf("Buy after resave = %s, want %s", got.Buy, want.Buy)
 	}
 }
+
+// Three sources quoting the same instant: Latest must pick the last inserted
+// (highest id), not an arbitrary row.
+func TestFXRateRepoLatestTieBreak(t *testing.T) {
+	ctx := context.Background()
+	repo := NewFXRateRepo(testPool(t))
+	t0 := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+	for _, src := range []string{"a", "b", "c"} {
+		q := domain.FXQuote{Kind: domain.FXMEP, FXRate: domain.FXRate{Buy: dec(t, "1"), Sell: dec(t, "2")}, Source: src, QuotedAt: t0}
+		if err := repo.Save(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := repo.Latest(ctx, domain.FXMEP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != "c" {
+		t.Errorf("Latest source = %q, want %q (highest id)", got.Source, "c")
+	}
+}
