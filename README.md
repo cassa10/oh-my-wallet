@@ -8,7 +8,14 @@ Estado: en construcción. Instrucciones para agentes y convenciones en [AGENTS.m
 - Backend: Go, PostgreSQL
 - Frontend: React, TypeScript, Vite
 
-Los comandos de build, test y ejecución se agregan al scaffoldear el proyecto.
+## Balance ARS/USD
+
+`GET /api/v1/balance` devuelve `positions`, `cash`, `fx`, `totals` y `missing`. Los importes son strings decimales. Los totales se agrupan por `oficial`, `mep`, `ccl` y `cripto`. Por ejemplo, `totals.mep.usd` es el patrimonio en dólares MEP.
+
+- Cada plataforma mantiene sus propias posiciones. Las compras y ventas modifican las tenencias. Si mezclan monedas, el costo medio queda en `null` hasta cerrar la posición. Una sobreventa devuelve 422.
+- Registrá la caja por separado. Depósitos, dividendos y cupones suman cantidad × precio. Retiros y comisiones restan. Para un importe directo usá cantidad 1.
+- Se utiliza el último precio unitario guardado de cada activo en su moneda de cotización. Para convertir dólares a pesos se multiplica por compra. Para convertir pesos a dólares se divide por venta. La respuesta incluye fuente y fecha. No se reemplazan cotizaciones faltantes con snapshots históricos.
+- Si falta un precio, el detalle identifica el activo y la plataforma. Un total imposible de calcular vale `null`. Una cartera vacía vale cero.
 
 ## MCP de Codex para desarrollo local
 
