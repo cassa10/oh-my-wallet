@@ -15,10 +15,23 @@ const keySize = 32
 var (
 	ErrInvalidKey = errors.New("OMW_ENC_KEY must be base64 of exactly 32 bytes")
 	ErrDecrypt    = errors.New("decrypt failed")
+	ErrInvalidAAD = errors.New("aad must not be empty")
 )
 
-// Cipher seals and opens values. Output layout: nonce || ciphertext+tag.
+// version prefixes every sealed value so the format can change later.
+const version byte = 0x01
+
+// Cipher seals and opens values. Output layout:
+// version (0x01) || nonce || ciphertext+tag.
 type Cipher struct{ aead cipher.AEAD }
+
+// AAD builds the additional authenticated data that binds a sealed value to
+// its table, column and owner. Decrypt detects a change of table, column or
+// user. It does NOT detect swapping values between rows of the same user: the
+// AAD has no row id.
+func AAD(table, column string, userID int64) []byte {
+	return []byte(fmt.Sprintf("%s|%s|%d", table, column, userID))
+}
 
 // New builds a Cipher from a base64 (std) encoded 32-byte key, e.g. the
 // value of OMW_ENC_KEY. Generate one with: openssl rand -base64 32
@@ -38,22 +51,28 @@ func New(keyB64 string) (*Cipher, error) {
 	return &Cipher{aead: aead}, nil
 }
 
-// Encrypt uses a fresh random nonce per call.
-func (c *Cipher) Encrypt(plaintext []byte) ([]byte, error) {
+// Encrypt uses a fresh random nonce per call and authenticates aad (see AAD).
+// It fails with ErrInvalidAAD if aad is empty.
+func (c *Cipher) Encrypt(plaintext, aad []byte) ([]byte, error) {
+	if len(aad) == 0 {
+		return nil, ErrInvalidAAD
+	}
 	nonce := make([]byte, c.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, fmt.Errorf("nonce: %w", err)
 	}
-	return c.aead.Seal(nonce, nonce, plaintext, nil), nil
+	out := append([]byte{version}, nonce...)
+	return c.aead.Seal(out, nonce, plaintext, aad), nil
 }
 
-// Decrypt fails with ErrDecrypt on a wrong key, truncated or altered data.
-func (c *Cipher) Decrypt(data []byte) ([]byte, error) {
+// Decrypt fails with ErrDecrypt on a wrong key, an empty or wrong aad, an
+// unknown version, or truncated or altered data.
+func (c *Cipher) Decrypt(data, aad []byte) ([]byte, error) {
 	n := c.aead.NonceSize()
-	if len(data) < n+c.aead.Overhead() {
+	if len(aad) == 0 || len(data) < 1+n+c.aead.Overhead() || data[0] != version {
 		return nil, ErrDecrypt
 	}
-	plaintext, err := c.aead.Open(nil, data[:n], data[n:], nil)
+	plaintext, err := c.aead.Open(nil, data[1:1+n], data[1+n:], aad)
 	if err != nil {
 		return nil, ErrDecrypt
 	}
