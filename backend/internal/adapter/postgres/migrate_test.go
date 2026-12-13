@@ -45,7 +45,10 @@ func TestSchemaConstraints(t *testing.T) {
 		{"cedear zero ratio", `INSERT INTO assets (ticker, kind, currency, cedear_ratio) VALUES ('C', 'cedear', 'ARS', 0)`, check},
 		{"fx buy zero", `INSERT INTO fx_rates (kind, buy, sell, source, quoted_at) VALUES ('mep', 0, 1, 's', now())`, check},
 		{"fx empty source", `INSERT INTO fx_rates (kind, buy, sell, source, quoted_at) VALUES ('mep', 1, 1, '', now())`, check},
-		{"negative quote", `INSERT INTO prices (asset_id, price, currency, source, quoted_at) VALUES ({asset}, -1, 'USD', 'manual', now())`, check},
+		{"negative quote", `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES (1, {asset}, -1, 'USD', 'manual', now())`, check},
+		{"price empty source", `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES (1, {asset}, 1, 'USD', '', now())`, check},
+		{"price without user", `INSERT INTO prices (asset_id, price, currency, source, quoted_at) VALUES ({asset}, 1, 'USD', 'manual', now())`, "23502"},
+		{"price of unknown user", `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES (999999, {asset}, 1, 'USD', 'manual', now())`, fk},
 	}
 	for _, tt := range bad {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,6 +71,33 @@ func TestSchemaConstraints(t *testing.T) {
 	}
 }
 
+func TestPricesPerUser(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	var asset, user2 int64
+	for q, dst := range map[string]*int64{
+		`INSERT INTO assets (ticker, kind, currency) VALUES ('AAA', 'stock', 'USD') RETURNING id`: &asset,
+		`INSERT INTO users DEFAULT VALUES RETURNING id`:                                           &user2,
+	} {
+		if err := pool.QueryRow(ctx, q).Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const ins = `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES ($1, $2, 1, 'USD', $3, '2026-01-01T00:00:00Z')`
+	if _, err := pool.Exec(ctx, ins, 1, asset, "manual"); err != nil {
+		t.Fatalf("first price: %v", err)
+	}
+	// The same quote for another user is a different row.
+	if _, err := pool.Exec(ctx, ins, user2, asset, "manual"); err != nil {
+		t.Errorf("same quote for another user: %v", err)
+	}
+	_, err := pool.Exec(ctx, ins, 1, asset, "manual")
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		t.Errorf("duplicate quote for the same user: err = %v, want SQLSTATE 23505", err)
+	}
+}
+
 func TestMigrationsDownUp(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
@@ -76,6 +106,14 @@ func TestMigrationsDownUp(t *testing.T) {
 	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Reverting only 00003 catches indexes/constraints the Down forgets,
+	// which DownTo(0) hides by dropping the tables.
+	if _, err := p.DownTo(ctx, 2); err != nil {
+		t.Fatalf("down 00003: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up after down 00003: %v", err)
 	}
 	if _, err := p.DownTo(ctx, 0); err != nil {
 		t.Fatalf("down: %v", err)
