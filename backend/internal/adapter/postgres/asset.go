@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shopspring/decimal"
 
 	"github.com/cassa10/oh-my-wallet/backend/internal/domain"
 )
@@ -19,14 +18,6 @@ func NewAssetRepo(pool *pgxpool.Pool) *AssetRepo { return &AssetRepo{pool: pool}
 // NULL ratio and underlying read back as zero values.
 const assetCols = `id, ticker, kind, currency, COALESCE(cedear_ratio, 0), COALESCE(underlying, '')`
 
-// assetRatio is what is stored: only a cedear has a ratio; zero becomes NULL (via NULLIF).
-func assetRatio(a domain.Asset) decimal.Decimal {
-	if a.Kind != domain.AssetCedear {
-		return decimal.Zero
-	}
-	return a.CedearRatio
-}
-
 func scanAsset(row rowScanner) (domain.Asset, error) {
 	var a domain.Asset
 	err := row.Scan(&a.ID, &a.Ticker, &a.Kind, &a.Currency, &a.CedearRatio, &a.Underlying)
@@ -34,7 +25,7 @@ func scanAsset(row rowScanner) (domain.Asset, error) {
 }
 
 func (r *AssetRepo) Create(ctx context.Context, a domain.Asset) (domain.Asset, error) {
-	a.CedearRatio = assetRatio(a) // return what is stored, same as Get
+	a = a.Normalize() // return what is stored, same as Get; zero ratio becomes NULL (via NULLIF)
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO assets (ticker, kind, currency, cedear_ratio, underlying)
 		VALUES ($1, $2, $3, NULLIF($4::numeric, 0), NULLIF($5, '')) RETURNING id`,
@@ -74,10 +65,11 @@ func (r *AssetRepo) List(ctx context.Context) ([]domain.Asset, error) {
 }
 
 func (r *AssetRepo) Update(ctx context.Context, a domain.Asset) error {
+	a = a.Normalize()
 	return execOne(ctx, r.pool, "update asset", domain.ErrNotFound, `
 		UPDATE assets SET ticker = $2, kind = $3, currency = $4, cedear_ratio = NULLIF($5::numeric, 0), underlying = NULLIF($6, '')
 		WHERE id = $1`,
-		a.ID, a.Ticker, a.Kind, a.Currency, assetRatio(a), a.Underlying)
+		a.ID, a.Ticker, a.Kind, a.Currency, a.CedearRatio, a.Underlying)
 }
 
 func (r *AssetRepo) Delete(ctx context.Context, id int64) error {

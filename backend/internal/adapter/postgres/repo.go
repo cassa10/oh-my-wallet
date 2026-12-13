@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,9 +17,15 @@ import (
 // rowScanner is satisfied by both pgx.Row and pgx.Rows.
 type rowScanner interface{ Scan(dest ...any) error }
 
+// badDataCodes are the SQLSTATEs of client data the DB cannot store: 22021 NUL char,
+// 22003 numeric out of range, 22P05 untranslatable char, 22007 bad datetime format,
+// 22008 datetime overflow.
+var badDataCodes = []string{"22021", "22003", "22P05", "22007", "22008"}
+
 // wrapErr maps a driver error to a domain error and wraps it with op. fk is what
 // a foreign key violation (23503) means for the caller; nil leaves it unmapped.
-// Anything else is wrapped as is.
+// A check violation (23514) or one of badDataCodes is ErrInvalid.
+// Anything else (other class 22 codes included) is wrapped as is.
 func wrapErr(op string, err, fk error) error {
 	var pgErr *pgconn.PgError
 	var code string
@@ -33,7 +40,7 @@ func wrapErr(op string, err, fk error) error {
 		mapped = domain.ErrConflict
 	case code == "23503" && fk != nil:
 		mapped = fk
-	case code == "23514":
+	case code == "23514", slices.Contains(badDataCodes, code):
 		mapped = domain.ErrInvalid
 	default:
 		return fmt.Errorf("%s: %w", op, err)

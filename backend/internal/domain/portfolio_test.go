@@ -6,6 +6,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shopspring/decimal"
+)
+
+// decimal.NewFromString refuses exponents over MaxDecodeExponent (10000), so build
+// the 1e2000000000 and 1e-2000000000 of a hostile caller by hand.
+var (
+	bigExp  = decimal.New(1, 2000000000)
+	tinyExp = decimal.New(1, -2000000000)
 )
 
 func fxp(buy, sell, src string) FXPoint { return FXPoint{Buy: d(buy), Sell: d(sell), Source: src} }
@@ -86,6 +95,8 @@ func TestAssetValidate(t *testing.T) {
 		{"currency EUR", func(a *Asset) { a.Currency = "EUR" }, "currency"},
 		{"cedear without ratio", func(a *Asset) { a.Kind = AssetCedear }, "cedear_ratio"},
 		{"cedear negative ratio", func(a *Asset) { a.Kind = AssetCedear; a.CedearRatio = d("-1") }, "cedear_ratio"},
+		{"cedear ratio huge exponent", func(a *Asset) { a.Kind = AssetCedear; a.CedearRatio = bigExp }, "cedear_ratio exponent"},
+		{"ratio huge exponent outside cedear", func(a *Asset) { a.CedearRatio = bigExp }, "cedear_ratio exponent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,6 +105,25 @@ func TestAssetValidate(t *testing.T) {
 			checkValidate(t, a.Validate(), tt.field)
 		})
 	}
+}
+
+func TestAssetNormalize(t *testing.T) {
+	// Only the ratio may change; the rest of the asset must come back as it went in.
+	check := func(a Asset, wantRatio string) {
+		t.Helper()
+		got := a.Normalize()
+		if !got.CedearRatio.Equal(d(wantRatio)) {
+			t.Errorf("%s: ratio = %s, want %s", a.Kind, got.CedearRatio, wantRatio)
+		}
+		got.CedearRatio, a.CedearRatio = decimal.Zero, decimal.Zero
+		if got.ID != a.ID || got.Ticker != a.Ticker || got.Kind != a.Kind || got.Currency != a.Currency || got.Underlying != a.Underlying {
+			t.Errorf("%s: Normalize() = %+v, want the other fields of %+v", a.Kind, got, a)
+		}
+	}
+	for _, kind := range []AssetKind{AssetStock, AssetBond, AssetCrypto, AssetFund, AssetCash} {
+		check(Asset{ID: 3, Ticker: "X", Kind: kind, Currency: USD, CedearRatio: d("5"), Underlying: "U"}, "0")
+	}
+	check(Asset{ID: 3, Ticker: "X", Kind: AssetCedear, Currency: ARS, CedearRatio: d("10"), Underlying: "U"}, "10")
 }
 
 func TestTxRecordValidate(t *testing.T) {
@@ -118,6 +148,17 @@ func TestTxRecordValidate(t *testing.T) {
 		{"fx buy zero", func(r *TxRecord) { r.FX = FXSnapshot{FXMEP: fxp("0", "1110", "b")} }, "fx"},
 		{"fx sell negative", func(r *TxRecord) { r.FX = FXSnapshot{FXCCL: fxp("1200", "-1", "c")} }, "fx"},
 		{"fx blue not allowed", func(r *TxRecord) { r.FX = FXSnapshot{FXBlue: fxp("1", "1", "x")} }, "fx"},
+		{"quantity huge exponent", func(r *TxRecord) { r.Quantity = bigExp }, "quantity exponent"},
+		{"price huge exponent", func(r *TxRecord) { r.Price = bigExp }, "price exponent"},
+		{"fx buy huge exponent", func(r *TxRecord) { r.FX = FXSnapshot{FXMEP: FXPoint{Buy: bigExp, Sell: d("1110"), Source: "b"}} }, "fx mep buy exponent"},
+		{"fx sell huge exponent", func(r *TxRecord) { r.FX = FXSnapshot{FXMEP: FXPoint{Buy: d("1100"), Sell: bigExp, Source: "b"}} }, "fx mep sell exponent"},
+		{"tiny exponent", func(r *TxRecord) { r.Quantity = tinyExp }, "quantity exponent"},
+		{"exponent 30 is the limit", func(r *TxRecord) { r.Quantity = d("1e30") }, ""},
+		{"exponent 31 is over", func(r *TxRecord) { r.Quantity = d("1e31") }, "quantity exponent"},
+		{"exponent -30 is the limit", func(r *TxRecord) { r.Quantity = d("1e-30") }, ""},
+		{"exponent -31 is over", func(r *TxRecord) { r.Quantity = d("1e-31") }, "quantity exponent"},
+		{"zero with exponent 31 is over", func(r *TxRecord) { r.Price = d("0e31") }, "price exponent"},
+		{"zero with exponent -31 is over", func(r *TxRecord) { r.Price = d("0e-31") }, "price exponent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,6 +181,7 @@ func TestPriceValidate(t *testing.T) {
 		{"currency EUR", func(p *Price) { p.Currency = "EUR" }, "currency"},
 		{"empty source", func(p *Price) { p.Source = "" }, "source"},
 		{"zero quoted_at", func(p *Price) { p.QuotedAt = time.Time{} }, "quoted_at"},
+		{"price huge exponent", func(p *Price) { p.Price = bigExp }, "price exponent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
