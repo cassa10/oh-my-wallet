@@ -1,12 +1,12 @@
 services:
   db:
-    image: postgres:18.7
+    image: postgres:19.0
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
     volumes:
-      # PG 18 image keeps PGDATA in a versioned subdir of /var/lib/postgresql.
+      # PG 18+ image keeps PGDATA in a versioned subdir of /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]

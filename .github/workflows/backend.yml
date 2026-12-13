@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18.7
+        image: postgres:19.0
         env:
           # Throwaway credentials for the ephemeral CI database, not a secret.
           POSTGRES_USER: omw
