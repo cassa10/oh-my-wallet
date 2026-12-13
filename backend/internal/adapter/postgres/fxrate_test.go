@@ -108,6 +108,64 @@ func TestFXRateRepo(t *testing.T) {
 	}
 }
 
+func TestFXRateRepoAt(t *testing.T) {
+	ctx := context.Background()
+	repo := NewFXRateRepo(testPool(t))
+	t0 := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+	maxAge := 6 * time.Hour
+
+	if _, err := repo.At(ctx, domain.FXMEP, t0, maxAge); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("empty At err = %v, want ErrNotFound", err)
+	}
+
+	// MEP at t0-2h (older), t0-1h (expected), t0+1h (after at); CCL at t0-30m must not leak in.
+	for _, s := range []struct {
+		kind domain.FXKind
+		src  string
+		at   time.Time
+	}{
+		{domain.FXMEP, "older", t0.Add(-2 * time.Hour)},
+		{domain.FXMEP, "want", t0.Add(-time.Hour)},
+		{domain.FXMEP, "after", t0.Add(time.Hour)},
+		{domain.FXCCL, "other", t0.Add(-30 * time.Minute)},
+	} {
+		q := domain.FXQuote{Kind: s.kind, FXRate: domain.FXRate{Buy: dec(t, "1"), Sell: dec(t, "2")}, Source: s.src, QuotedAt: s.at}
+		if err := repo.Save(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := repo.At(ctx, domain.FXMEP, t0, maxAge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != "want" || got.Kind != domain.FXMEP || !got.QuotedAt.Equal(t0.Add(-time.Hour)) {
+		t.Errorf("At = %+v, want latest MEP quote <= at (source want)", got)
+	}
+
+	// Boundaries are inclusive: quoted_at == at and at-quoted_at == maxAge both match.
+	if got, err = repo.At(ctx, domain.FXMEP, t0.Add(time.Hour), maxAge); err != nil || got.Source != "after" {
+		t.Errorf("At(at == quoted_at) = %+v, %v, want source after", got, err)
+	}
+	tight := 30 * time.Minute
+	if got, err = repo.At(ctx, domain.FXMEP, t0.Add(-time.Hour+tight), tight); err != nil || got.Source != "want" {
+		t.Errorf("At(age == maxAge) = %+v, %v, want source want", got, err)
+	}
+
+	// Only quotes after at: nothing eligible.
+	if _, err := repo.At(ctx, domain.FXMEP, t0.Add(-3*time.Hour), maxAge); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("At before every quote err = %v, want ErrNotFound", err)
+	}
+	// Newest quote <= at is older than maxAge: stale, no fallback to older rows.
+	if _, err := repo.At(ctx, domain.FXMEP, t0.Add(-time.Hour+tight+time.Second), tight); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("At with stale quote err = %v, want ErrNotFound", err)
+	}
+	// Kind without quotes.
+	if _, err := repo.At(ctx, domain.FXOficial, t0, maxAge); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("At other kind err = %v, want ErrNotFound", err)
+	}
+}
+
 // Three sources quoting the same instant: Latest must pick the last inserted
 // (highest id), not an arbitrary row.
 func TestFXRateRepoLatestTieBreak(t *testing.T) {

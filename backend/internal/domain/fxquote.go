@@ -39,4 +39,7 @@ type FXRateRepo interface {
 	Save(ctx context.Context, q FXQuote) error
 	// Latest returns the most recent quote of kind, or ErrNotFound.
 	Latest(ctx context.Context, kind FXKind) (FXQuote, error)
+	// At returns the latest quote of kind with QuotedAt <= at and at-QuotedAt <= maxAge,
+	// or ErrNotFound.
+	At(ctx context.Context, kind FXKind, at time.Time, maxAge time.Duration) (FXQuote, error)
 }
