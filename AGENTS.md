@@ -39,6 +39,7 @@ Deben existir antes de cerrar un PR:
 - `main` protegida: no push directo. Todo cambio por PR con CI verde.
 - Ramas cortas `feat/…`, `fix/…`, `chore/…`. Se borran al mergear.
 - Commits en español o inglés, imperativo, un tema por commit.
+- Siempre commit, push y PR al terminar un cambio. Nada solo local ni solo en un worktree: se pierde.
 - Nunca `--force` sobre `main`, nunca `--no-verify`.
 
 ## Seguridad y secretos
