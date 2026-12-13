@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cassa10/oh-my-wallet/backend/internal/domain"
 	"github.com/shopspring/decimal"
@@ -44,6 +45,11 @@ func (r *fakeRepo) Save(_ context.Context, q domain.FXQuote) error {
 }
 
 func (r *fakeRepo) Latest(context.Context, domain.FXKind) (domain.FXQuote, error) {
+	return domain.FXQuote{}, domain.ErrNotFound
+}
+
+// Unused by RefreshFX tests.
+func (r *fakeRepo) At(context.Context, domain.FXKind, time.Time, time.Duration) (domain.FXQuote, error) {
 	return domain.FXQuote{}, domain.ErrNotFound
 }
 
