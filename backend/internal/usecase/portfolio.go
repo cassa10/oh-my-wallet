@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"maps"
+	"math"
 	"strings"
 
 	"github.com/cassa10/oh-my-wallet/backend/internal/domain"
@@ -103,6 +104,18 @@ func (s *Portfolio) CreateTransaction(ctx context.Context, userID int64, r domai
 	if err := s.checkOpenings(ctx, userID, r); err != nil {
 		return domain.TxRecord{}, err
 	}
+	if isTrade(r) {
+		rows, err := s.Transactions.List(ctx, userID, domain.TxFilter{})
+		if err != nil {
+			return domain.TxRecord{}, err
+		}
+		// The stored row gets a larger id than any other, so it sorts last among equal executed_at.
+		probe := r
+		probe.ID = math.MaxInt64
+		if err := s.checkPosition(ctx, userID, r.PlatformID, r.AssetID, append(rows, probe)); err != nil {
+			return domain.TxRecord{}, err
+		}
+	}
 	fx, err := domain.ResolveFX(r.FX, func(k domain.FXKind) (domain.FXQuote, error) {
 		return s.FX.At(ctx, k, r.ExecutedAt, domain.DefaultFXMaxAge)
 	})
@@ -136,6 +149,28 @@ func (s *Portfolio) UpdateTransaction(ctx context.Context, userID int64, r domai
 	if err := s.checkOpenings(ctx, userID, r); err != nil {
 		return domain.TxRecord{}, err
 	}
+	if isTrade(r) || isTrade(cur) {
+		rows, err := s.Transactions.List(ctx, userID, domain.TxFilter{})
+		if err != nil {
+			return domain.TxRecord{}, err
+		}
+		for i := range rows {
+			if rows[i].ID == r.ID {
+				rows[i] = r
+			}
+		}
+		if isTrade(r) {
+			if err := s.checkPosition(ctx, userID, r.PlatformID, r.AssetID, rows); err != nil {
+				return domain.TxRecord{}, err
+			}
+		}
+		// Moving or turning a buy away from its position can strand the sells left in it.
+		if isTrade(cur) {
+			if err := s.checkPosition(ctx, userID, cur.PlatformID, cur.AssetID, rows); err != nil {
+				return domain.TxRecord{}, err
+			}
+		}
+	}
 	fx := domain.FXSnapshot{}
 	maps.Copy(fx, cur.FX)
 	maps.Copy(fx, r.FX)
@@ -147,6 +182,25 @@ func (s *Portfolio) UpdateTransaction(ctx context.Context, userID int64, r domai
 }
 
 func (s *Portfolio) DeleteTransaction(ctx context.Context, userID, id int64) error {
+	cur, err := s.Transactions.Get(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if cur.Kind == domain.TxBuy {
+		rows, err := s.Transactions.List(ctx, userID, domain.TxFilter{})
+		if err != nil {
+			return err
+		}
+		var rest []domain.TxRecord
+		for _, r := range rows {
+			if r.ID != id {
+				rest = append(rest, r)
+			}
+		}
+		if err := s.checkPosition(ctx, userID, cur.PlatformID, cur.AssetID, rest); err != nil {
+			return err
+		}
+	}
 	return s.Transactions.Delete(ctx, userID, id)
 }
 
@@ -199,6 +253,32 @@ func (s *Portfolio) checkOpenings(ctx context.Context, userID int64, r domain.Tx
 	}
 	return nil
 }
+
+// checkPosition refuses a position whose sells exceed what it holds. rows are the user's
+// transactions after the change; only the trades and openings of (platform, asset) count.
+func (s *Portfolio) checkPosition(ctx context.Context, userID, platformID, assetID int64, rows []domain.TxRecord) error {
+	openings, err := s.Openings.List(ctx, userID)
+	if err != nil {
+		return err
+	}
+	var own []domain.Opening
+	for _, o := range openings {
+		if o.PlatformID == platformID && o.AssetID == assetID {
+			own = append(own, o)
+		}
+	}
+	var trades []domain.TxRecord
+	for _, r := range rows {
+		if isTrade(r) && r.PlatformID == platformID && r.AssetID == assetID {
+			trades = append(trades, r)
+		}
+	}
+	_, err = domain.CalcBalance(own, trades, nil, nil)
+	return err
+}
+
+// isTrade reports whether r is a buy or a sell, the only kinds that move a position.
+func isTrade(r domain.TxRecord) bool { return r.Kind == domain.TxBuy || r.Kind == domain.TxSell }
 
 // catalogKey identifies an asset of the catalog by its normalized ticker, kind and currency.
 type catalogKey struct {

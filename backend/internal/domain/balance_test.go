@@ -111,3 +111,31 @@ func TestBalanceWithOpenings(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSellExceedsErrorCarriesQuantities(t *testing.T) {
+	check := func(err error, available, requested string) {
+		t.Helper()
+		var se *SellExceedsError
+		if !errors.Is(err, ErrSellExceedsPosition) || !errors.As(err, &se) {
+			t.Fatalf("err = %v, want a SellExceedsError", err)
+		}
+		if !se.Available.Equal(d(available)) || !se.Requested.Equal(d(requested)) {
+			t.Fatalf("available %s requested %s, want %s and %s", se.Available, se.Requested, available, requested)
+		}
+		if msg := "la venta supera la posición: disponible " + available + ", pedido " + requested; se.Error() != msg {
+			t.Fatalf("message = %q, want %q", se.Error(), msg)
+		}
+	}
+	sell := func(q string) TxRecord {
+		return TxRecord{PlatformID: 1, AssetID: 1, Kind: TxSell, Quantity: d(q), Price: d("1"), Currency: ARS, ExecutedAt: time.Unix(2, 0)}
+	}
+	buy := TxRecord{PlatformID: 1, AssetID: 1, Kind: TxBuy, Quantity: d("7"), Price: d("1"), Currency: ARS, ExecutedAt: time.Unix(1, 0)}
+	_, err := CalcBalance(nil, []TxRecord{buy, sell("10")}, nil, nil)
+	check(err, "7", "10")
+
+	// The opening is the first buy lot of the position.
+	cost := d("4")
+	opening := Opening{PlatformID: 1, AssetID: 1, Quantity: d("5"), AverageCost: &cost, CostCurrency: ARS, AsOf: time.Unix(0, 0)}
+	_, err = CalcBalance([]Opening{opening}, []TxRecord{sell("6")}, nil, nil)
+	check(err, "5", "6")
+}

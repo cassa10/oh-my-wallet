@@ -218,6 +218,13 @@ func writeErr(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 		writeJSON(w, nethttp.StatusNotFound, errBody("not found"))
 	case errors.Is(err, domain.ErrConflict):
 		writeJSON(w, nethttp.StatusConflict, errBody("conflict"))
+	case errors.Is(err, domain.ErrSellExceedsPosition):
+		msg := "la venta supera la posición"
+		var se *domain.SellExceedsError
+		if errors.As(err, &se) {
+			msg = se.Error()
+		}
+		writeJSON(w, nethttp.StatusConflict, errBody(msg))
 	default:
 		log.Printf("http: %s %s: %v", r.Method, r.URL.Path, err)
 		writeJSON(w, nethttp.StatusInternalServerError, errBody("internal error"))
