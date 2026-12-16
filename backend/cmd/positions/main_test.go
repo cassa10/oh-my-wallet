@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/cassa10/oh-my-wallet/backend/internal/adapter/positionscsv"
 )
 
 const columns = "platform,ticker,asset_type,quantity,currency,average_cost,market_price,quoted_at\n"
@@ -13,12 +15,12 @@ const valid = "Broker,AAA,cedear,2.5,ARS,4,10,2026-12-12\n"
 
 func TestCSV(t *testing.T) {
 	for _, s := range []string{columns, columns + valid + valid, columns + strings.Replace(valid, "2.5", "0", 1), columns + strings.Replace(valid, "ARS", "EUR", 1), columns + strings.Replace(valid, "10,", "1e1000000,", 1), columns + strings.Replace(valid, "12-12", "02-30", 1)} {
-		if _, err := readCSV(strings.NewReader(s)); err == nil {
+		if _, err := positionscsv.Read(strings.NewReader(s)); err == nil {
 			t.Fatal(s)
 		}
 	}
-	rows, err := readCSV(strings.NewReader(columns + valid))
-	if err != nil || len(rows) != 1 || rows[0].value().String() != "25" {
+	rows, err := positionscsv.Read(strings.NewReader(columns + valid))
+	if err != nil || len(rows) != 1 || rows[0].Value().String() != "25" {
 		t.Fatal(rows, err)
 	}
 	if diff(rows, rows) != 0 || diff(rows, nil) != 1 {
@@ -53,9 +55,9 @@ func TestBalanz(t *testing.T) {
 }
 
 func TestReconcile(t *testing.T) {
-	read := func(line string) []position {
+	read := func(line string) []positionscsv.Position {
 		t.Helper()
-		rows, err := readCSV(strings.NewReader(columns + line))
+		rows, err := positionscsv.Read(strings.NewReader(columns + line))
 		if err != nil {
 			t.Fatal(err)
 		}

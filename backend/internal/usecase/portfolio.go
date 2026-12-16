@@ -3,12 +3,16 @@ package usecase
 import (
 	"context"
 	"maps"
+	"strings"
 
 	"github.com/cassa10/oh-my-wallet/backend/internal/domain"
 )
 
 // PriceSourceManual is the Source of every price entered by hand.
 const PriceSourceManual = "manual"
+
+// PriceSourceBalanz is the Source of the prices and openings taken from a broker file.
+const PriceSourceBalanz = "balanz"
 
 // Portfolio holds the CRUD use cases of platforms, assets, transactions and prices.
 // Every user-data method scopes by userID and overwrites the entity's UserID with
@@ -20,6 +24,7 @@ type Portfolio struct {
 	Transactions domain.TransactionRepo
 	Prices       domain.PriceRepo
 	FX           domain.FXRateRepo
+	Openings     domain.OpeningRepo
 }
 
 func (s *Portfolio) CreatePlatform(ctx context.Context, userID int64, p domain.Platform) (domain.Platform, error) {
@@ -95,6 +100,9 @@ func (s *Portfolio) CreateTransaction(ctx context.Context, userID int64, r domai
 	if err := r.Validate(); err != nil {
 		return domain.TxRecord{}, err
 	}
+	if err := s.checkOpenings(ctx, userID, r); err != nil {
+		return domain.TxRecord{}, err
+	}
 	fx, err := domain.ResolveFX(r.FX, func(k domain.FXKind) (domain.FXQuote, error) {
 		return s.FX.At(ctx, k, r.ExecutedAt, domain.DefaultFXMaxAge)
 	})
@@ -123,6 +131,9 @@ func (s *Portfolio) UpdateTransaction(ctx context.Context, userID int64, r domai
 	}
 	cur, err := s.Transactions.Get(ctx, userID, r.ID)
 	if err != nil {
+		return domain.TxRecord{}, err
+	}
+	if err := s.checkOpenings(ctx, userID, r); err != nil {
 		return domain.TxRecord{}, err
 	}
 	fx := domain.FXSnapshot{}
@@ -173,4 +184,92 @@ func (s *Portfolio) UpdatePrice(ctx context.Context, userID int64, p domain.Pric
 
 func (s *Portfolio) DeletePrice(ctx context.Context, userID, id int64) error {
 	return s.Prices.Delete(ctx, userID, id)
+}
+
+// checkOpenings refuses a buy or sell on or before the as_of of its position's opening.
+func (s *Portfolio) checkOpenings(ctx context.Context, userID int64, r domain.TxRecord) error {
+	openings, err := s.Openings.List(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, o := range openings {
+		if o.Blocks(r) {
+			return domain.ErrConflict
+		}
+	}
+	return nil
+}
+
+// catalogKey identifies an asset of the catalog by its normalized ticker, kind and currency.
+type catalogKey struct {
+	ticker   string
+	kind     domain.AssetKind
+	currency domain.Currency
+}
+
+func catalogOf(ticker string, kind domain.AssetKind, currency domain.Currency) catalogKey {
+	return catalogKey{strings.ToUpper(strings.TrimSpace(ticker)), kind, currency}
+}
+
+// ImportOpenings reconciles a broker file with the stored openings (domain.Reconcile).
+// It sets PlatformID and AssetID of rows: platforms match by trimmed name, and assets
+// match the catalog by ticker (trimmed, case-insensitive), kind and currency. A name or
+// key shared by two entries matches none. Unmatched rows are reported, never created.
+// Nothing is written unless apply is set and the report is not blocked.
+func (s *Portfolio) ImportOpenings(ctx context.Context, userID int64, rows []domain.ImportRow, apply bool) (domain.Report, error) {
+	// shortcut: the reads run outside the Apply transaction, so a write in between can make
+	// the report stale; upgrade by reading inside the transaction once there is more than one user.
+	platforms, err := s.Platforms.List(ctx, userID)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	assets, err := s.Assets.List(ctx)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	openings, err := s.Openings.List(ctx, userID)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	txs, err := s.Transactions.List(ctx, userID, domain.TxFilter{})
+	if err != nil {
+		return domain.Report{}, err
+	}
+	platformIDs := map[string]int64{}
+	for _, p := range platforms {
+		name := strings.TrimSpace(p.Name)
+		if _, dup := platformIDs[name]; dup {
+			platformIDs[name] = 0
+		} else {
+			platformIDs[name] = p.ID
+		}
+	}
+	assetIDs := map[catalogKey]int64{}
+	for _, a := range assets {
+		k := catalogOf(a.Ticker, a.Kind, a.Currency)
+		if _, dup := assetIDs[k]; dup {
+			assetIDs[k] = 0
+		} else {
+			assetIDs[k] = a.ID
+		}
+	}
+	for i := range rows {
+		rows[i].PlatformID = platformIDs[rows[i].Platform]
+		rows[i].AssetID = assetIDs[catalogOf(rows[i].Ticker, rows[i].Kind, rows[i].Currency)]
+	}
+	plan, rep := domain.Reconcile(openings, txs, rows)
+	if !apply || rep.Blocked() {
+		return rep, nil
+	}
+	for i := range plan.Upserts {
+		plan.Upserts[i].UserID, plan.Upserts[i].Source = userID, PriceSourceBalanz
+	}
+	for i := range plan.Prices {
+		plan.Prices[i].UserID, plan.Prices[i].Source = userID, PriceSourceBalanz
+	}
+	if err := s.Openings.Apply(ctx, userID, plan.Upserts, plan.Prices); err != nil {
+		return domain.Report{}, err
+	}
+	rep.Applied = true
+	return rep, nil
 }

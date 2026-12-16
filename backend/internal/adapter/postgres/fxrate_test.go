@@ -43,7 +43,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
-		TRUNCATE fx_rates, prices, transactions, assets, platforms RESTART IDENTITY;
+		TRUNCATE fx_rates, prices, opening_positions, transactions, assets, platforms RESTART IDENTITY;
 		DELETE FROM users WHERE id <> 1`); err != nil {
 		t.Fatal(err)
 	}

@@ -83,6 +83,7 @@ func main() {
 		Transactions: postgres.NewTransactionRepo(pool, cipher),
 		Prices:       postgres.NewPriceRepo(pool),
 		FX:           postgres.NewFXRateRepo(pool),
+		Openings:     postgres.NewOpeningRepo(pool),
 	}
 	srv := &http.Server{
 		Addr: ":8080", Handler: newMux(portfolio),

@@ -16,6 +16,10 @@ func (s *Portfolio) Balance(ctx context.Context, userID int64) (domain.Balance, 
 	if err != nil {
 		return domain.Balance{}, err
 	}
+	openings, err := s.Openings.List(ctx, userID)
+	if err != nil {
+		return domain.Balance{}, err
+	}
 	quotes := map[domain.FXKind]domain.FXQuote{}
 	for _, k := range []domain.FXKind{domain.FXOficial, domain.FXMEP, domain.FXCCL, domain.FXCripto} {
 		q, err := s.FX.Latest(ctx, k)
@@ -27,5 +31,5 @@ func (s *Portfolio) Balance(ctx context.Context, userID int64) (domain.Balance, 
 		}
 		quotes[k] = q
 	}
-	return domain.CalcBalance(rows, prices, quotes)
+	return domain.CalcBalance(openings, rows, prices, quotes)
 }

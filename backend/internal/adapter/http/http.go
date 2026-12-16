@@ -34,12 +34,13 @@ func withDefaultUser(next nethttp.Handler) nethttp.Handler {
 
 func userID(r *nethttp.Request) int64 { return r.Context().Value(userKey{}).(int64) }
 
-// Mount adds /api/v1/{platforms,assets,transactions,prices,balance} to r.
+// Mount adds /api/v1/{platforms,assets,transactions,prices,balance,openings/import} to r.
 // Lists have no pagination or limit, and no query filters.
 func Mount(r chi.Router, p *usecase.Portfolio) {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(withDefaultUser)
 		r.Get("/balance", getBalance(p))
+		r.Post("/openings/import", importOpenings(p))
 		resource[platformDTO, domain.Platform]{
 			toEntity: platformDTO.entity, render: newPlatformDTO,
 			create: p.CreatePlatform, get: p.GetPlatform, list: p.ListPlatforms, update: p.UpdatePlatform, del: p.DeletePlatform,

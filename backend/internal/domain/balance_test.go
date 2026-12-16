@@ -13,7 +13,7 @@ func TestBalance(t *testing.T) {
 	}
 	calc := func(rows []TxRecord, p []Price) Balance {
 		t.Helper()
-		b, e := CalcBalance(rows, p, fx)
+		b, e := CalcBalance(nil, rows, p, fx)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -38,7 +38,7 @@ func TestBalance(t *testing.T) {
 	}
 	check(b, FXMEP, "500", "0.4")
 	check(calc(rows, nil), FXMEP, "", "")
-	if _, err := CalcBalance(rows[:1], nil, fx); !errors.Is(err, ErrSellExceedsPosition) {
+	if _, err := CalcBalance(nil, rows[:1], nil, fx); !errors.Is(err, ErrSellExceedsPosition) {
 		t.Fatal(err)
 	}
 	if len(calc(append(rows, row(5, 1, TxSell, "3", "1", ARS)), prices).Positions) != 1 {
@@ -67,7 +67,7 @@ func TestBalanceDatesAndReopening(t *testing.T) {
 	}
 	rows := []TxRecord{makeRow(4, TxBuy, USD), makeRow(3, TxSell, ARS), makeRow(2, TxSell, USD), makeRow(1, TxBuy, USD), makeRow(0, TxBuy, ARS)}
 	prices := []Price{{ID: 2, AssetID: 1, Currency: ARS, Price: d("3"), QuotedAt: at}, {ID: 1, AssetID: 1, Currency: USD, Price: d("0"), QuotedAt: at.Add(time.Hour)}}
-	b, err := CalcBalance(rows, prices, nil)
+	b, err := CalcBalance(nil, rows, prices, nil)
 	if err != nil || len(b.Positions) != 1 {
 		t.Fatal(b, err)
 	}
@@ -77,5 +77,37 @@ func TestBalanceDatesAndReopening(t *testing.T) {
 	}
 	if b.Totals[FXMEP].USD == nil || !b.Totals[FXMEP].USD.IsZero() {
 		t.Fatal("zero price treated as missing")
+	}
+}
+
+func TestBalanceWithOpenings(t *testing.T) {
+	asOf := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cost := d("4")
+	opening := Opening{PlatformID: 1, AssetID: 1, Quantity: d("10"), AverageCost: &cost, CostCurrency: ARS, AsOf: asOf}
+	sell := TxRecord{PlatformID: 1, AssetID: 1, Kind: TxSell, Quantity: d("3"), Price: d("5"), Currency: ARS, ExecutedAt: time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)}
+	b, err := CalcBalance([]Opening{opening}, []TxRecord{sell}, nil, nil)
+	if err != nil || len(b.Positions) != 1 || !b.Positions[0].Quantity.Equal(d("7")) || b.Positions[0].AvgCost == nil || !b.Positions[0].AvgCost.Equal(d("4")) {
+		t.Fatal(b, err)
+	}
+
+	// An opening without cost is a position with no comparable average cost.
+	unknown := Opening{PlatformID: 1, AssetID: 1, Quantity: d("10"), CostCurrency: ARS, AsOf: asOf}
+	b, err = CalcBalance([]Opening{unknown}, nil, nil, nil)
+	if err != nil || len(b.Positions) != 1 || !b.Positions[0].Quantity.Equal(d("10")) || b.Positions[0].AvgCost != nil {
+		t.Fatal(b, err)
+	}
+
+	// Selling it all closes the lot, so the next buy sets the cost.
+	all := TxRecord{PlatformID: 1, AssetID: 1, Kind: TxSell, Quantity: d("10"), Price: d("5"), Currency: ARS, ExecutedAt: time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC)}
+	buy := TxRecord{PlatformID: 1, AssetID: 1, Kind: TxBuy, Quantity: d("2"), Price: d("5"), Currency: ARS, ExecutedAt: time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)}
+	b, err = CalcBalance([]Opening{unknown}, []TxRecord{buy, all}, nil, nil)
+	if err != nil || len(b.Positions) != 1 || !b.Positions[0].Quantity.Equal(d("2")) || b.Positions[0].AvgCost == nil || !b.Positions[0].AvgCost.Equal(d("5")) {
+		t.Fatal(b, err)
+	}
+
+	// Trades are applied in date order: a sale before the opening has nothing to sell.
+	early := TxRecord{PlatformID: 1, AssetID: 1, Kind: TxSell, Quantity: d("3"), Price: d("5"), Currency: ARS, ExecutedAt: time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)}
+	if _, err := CalcBalance([]Opening{opening}, []TxRecord{early}, nil, nil); !errors.Is(err, ErrSellExceedsPosition) {
+		t.Fatal(err)
 	}
 }

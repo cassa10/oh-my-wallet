@@ -29,7 +29,8 @@ type Balance struct {
 }
 
 // CalcBalance uses current quotes only. Purchases and sales never post cash implicitly.
-func CalcBalance(rows []TxRecord, prices []Price, quotes map[FXKind]FXQuote) (Balance, error) {
+// Each opening is the first buy lot of its position, dated as_of.
+func CalcBalance(openings []Opening, rows []TxRecord, prices []Price, quotes map[FXKind]FXQuote) (Balance, error) {
 	latest := map[int64]*Price{}
 	for i := range prices {
 		p := &prices[i]
@@ -46,9 +47,22 @@ func CalcBalance(rows []TxRecord, prices []Price, quotes map[FXKind]FXQuote) (Ba
 		currency Currency
 	}
 	trades := map[key][]Transaction{}
+	unknownCost := map[key]bool{}
 	cash := map[wallet]decimal.Decimal{}
 	var keys []key
 	var wallets []wallet
+	for _, o := range openings {
+		k := key{o.PlatformID, o.AssetID}
+		if trades[k] == nil {
+			keys = append(keys, k)
+		}
+		cost := decimal.Zero // unused when the cost is unknown
+		if o.AverageCost != nil {
+			cost = *o.AverageCost
+		}
+		trades[k] = append(trades[k], Transaction{Side: Buy, Quantity: o.Quantity, Price: cost, Currency: o.CostCurrency, Date: o.AsOf})
+		unknownCost[k] = o.AverageCost == nil
+	}
 	for _, r := range rows {
 		switch r.Kind {
 		case TxBuy, TxSell:
@@ -71,11 +85,14 @@ func CalcBalance(rows []TxRecord, prices []Price, quotes map[FXKind]FXQuote) (Ba
 			return Balance{}, ErrInvalidTransaction
 		}
 	}
+	for k := range trades {
+		slices.SortStableFunc(trades[k], func(a, b Transaction) int { return a.Date.Compare(b.Date) })
+	}
 	b := Balance{Totals: map[FXKind]Total{}, Quotes: quotes}
 	native := map[Currency]decimal.Decimal{}
 	missing := false
 	for _, k := range keys {
-		h, err := holding(trades[k])
+		h, err := holding(trades[k], unknownCost[k])
 		if err != nil {
 			return Balance{}, fmt.Errorf("platform %d asset %d: %w", k.platform, k.asset, err)
 		}
@@ -128,9 +145,9 @@ func CalcBalance(rows []TxRecord, prices []Price, quotes map[FXKind]FXQuote) (Ba
 	return b, nil
 }
 
-// A closed lot resets the cost basis. A mixed lot retains units but has no
-// comparable average cost until fully sold.
-func holding(txs []Transaction) (Holding, error) {
+// A closed lot resets the cost basis. A mixed lot, or an opening without cost that
+// is still open, retains units but has no comparable average cost until fully sold.
+func holding(txs []Transaction, unknownCost bool) (Holding, error) {
 	var qty decimal.Decimal
 	start := 0
 	for i, t := range txs {
@@ -145,6 +162,9 @@ func holding(txs []Transaction) (Holding, error) {
 		if qty.IsZero() {
 			start = i + 1
 		}
+	}
+	if unknownCost && start == 0 {
+		return Holding{Quantity: qty}, nil
 	}
 	p, err := CalcPosition(txs[start:])
 	if err == ErrMixedCurrency {
