@@ -1,6 +1,6 @@
 import {useEffect, useState, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {titles, labels, fields, kinds, localTime, payload, money, product, series} from './model.ts'
+import {titles, labels, fields, kinds, localTime, payload, money, product, series, conflictMessage} from './model.ts'
 import type {Balance, Data, Row, Resource} from './model.ts'
 import {portfolio, movement, formatValue, type Portfolio} from './portfolio.ts'
 import './style.css'
@@ -32,7 +32,7 @@ async function api(path:string, method='GET',body?:object) {
   if(res.status===204) return
   if(!res.ok){
     const error=await res.json().catch(()=>null)
-    if(res.status===409) throw Error('El registro está en uso o ya existe.')
+    if(res.status===409) throw Error(conflictMessage(error))
     if(res.status===422) throw Error('Una venta supera la tenencia. Revisá los movimientos. '+(error?.error??''))
     throw Error(error?.error || 'No se pudo completar la solicitud.')
   }

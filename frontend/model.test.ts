@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { money, product, series, payload, localTime } from './model.ts'
+import { money, product, series, payload, localTime, conflictMessage } from './model.ts'
 
 test('conserva precisión, signo y faltantes',()=>{
   assert.equal(money(null),'Sin datos')
@@ -22,4 +22,10 @@ test('editar un precio sin cambiar el minuto conserva los milisegundos originale
   const form = new FormData()
   form.set('quoted_at',localTime(quoted_at).slice(0,16))
   assert.equal(payload('prices',form,{id:1,quoted_at}).quoted_at,quoted_at)
+})
+
+test('un 409 muestra el mensaje del servidor y el genérico si no hay uno útil',()=>{
+  assert.equal(conflictMessage({error:'la venta supera la posición: disponible 7, pedido 10'}),'la venta supera la posición: disponible 7, pedido 10')
+  assert.equal(conflictMessage({error:'conflict'}),'El registro está en uso o ya existe.')
+  assert.equal(conflictMessage(null),'El registro está en uso o ya existe.')
 })

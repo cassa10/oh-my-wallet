@@ -63,3 +63,9 @@ export function series(prices: Row[], id: number, currency: string) {
   return prices.filter(p=>p.asset_id===id && p.currency===currency)
     .sort((a,b)=>Date.parse(String(a.quoted_at))-Date.parse(String(b.quoted_at)) || a.id-b.id)
 }
+
+// A 409 names the conflict when the server says why (e.g. oversold position); "conflict" is the generic body.
+export function conflictMessage(body?: { error?: string } | null) {
+  const msg = body?.error
+  return msg && msg !== 'conflict' ? msg : 'El registro está en uso o ya existe.'
+}
