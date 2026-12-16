@@ -145,6 +145,14 @@ func (f *fakeTxs) Update(_ context.Context, r domain.TxRecord) error {
 	return nil
 }
 
+func (f *fakeTxs) Delete(ctx context.Context, userID, id int64) error {
+	if _, err := f.Get(ctx, userID, id); err != nil {
+		return err
+	}
+	delete(f.rows, id)
+	return nil
+}
+
 type fakePrices struct {
 	domain.PriceRepo
 	rows map[int64]domain.Price
@@ -551,6 +559,25 @@ func TestCreateReferencedIDNotFound(t *testing.T) {
 	if msg := decodeMap(t, rec)["error"]; msg != "referenced id not found" {
 		t.Errorf("error = %v, want %q", msg, "referenced id not found")
 	}
+}
+
+const (
+	buy7   = `{"platform_id":1,"asset_id":1,"kind":"buy","quantity":"7","price":"1","currency":"USD","executed_at":"2026-05-01T12:00:00Z"}`
+	sell5  = `{"platform_id":1,"asset_id":1,"kind":"sell","quantity":"5","price":"1","currency":"USD","executed_at":"2026-05-02T12:00:00Z"}`
+	sell10 = `{"platform_id":1,"asset_id":1,"kind":"sell","quantity":"10","price":"1","currency":"USD","executed_at":"2026-05-02T12:00:00Z"}`
+)
+
+// A sell beyond its position is a 409 that says what was held and what was asked.
+func TestPositionErrorsAreConflicts(t *testing.T) {
+	walk(t, newServer(), []step{
+		{"POST", "/api/v1/transactions", buy7, 201, ""},
+		{"POST", "/api/v1/transactions", sell10, 409, `"error":"la venta supera la posición: disponible 7, pedido 10"`},
+		{"POST", "/api/v1/transactions", sell5, 201, ""},
+		{"PUT", "/api/v1/transactions/2", sell10, 409, `"error":"la venta supera la posición: disponible 7, pedido 10"`},
+		{"DELETE", "/api/v1/transactions/1", ``, 409, `"error":"la venta supera la posición: disponible 0, pedido 5"`},
+		{"DELETE", "/api/v1/transactions/2", ``, 204, ""},
+		{"DELETE", "/api/v1/transactions/1", ``, 204, ""},
+	})
 }
 
 // JSON numbers without quotes must not go through float64.

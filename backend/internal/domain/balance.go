@@ -145,19 +145,29 @@ func CalcBalance(openings []Opening, rows []TxRecord, prices []Price, quotes map
 	return b, nil
 }
 
+// SellExceedsError is ErrSellExceedsPosition with the quantities held and asked.
+type SellExceedsError struct{ Available, Requested decimal.Decimal }
+
+func (e *SellExceedsError) Error() string {
+	return fmt.Sprintf("la venta supera la posición: disponible %s, pedido %s", e.Available, e.Requested)
+}
+
+func (e *SellExceedsError) Unwrap() error { return ErrSellExceedsPosition }
+
 // A closed lot resets the cost basis. A mixed lot, or an opening without cost that
 // is still open, retains units but has no comparable average cost until fully sold.
 func holding(txs []Transaction, unknownCost bool) (Holding, error) {
 	var qty decimal.Decimal
 	start := 0
 	for i, t := range txs {
+		before := qty
 		if t.Side == Buy {
 			qty = qty.Add(t.Quantity)
 		} else {
 			qty = qty.Sub(t.Quantity)
 		}
 		if qty.IsNegative() {
-			return Holding{}, ErrSellExceedsPosition
+			return Holding{}, &SellExceedsError{Available: before, Requested: t.Quantity}
 		}
 		if qty.IsZero() {
 			start = i + 1

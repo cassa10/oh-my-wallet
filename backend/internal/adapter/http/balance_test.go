@@ -54,6 +54,17 @@ func TestBalanceEndpoint(t *testing.T) {
 	}
 }
 
+// Rows stored before the sell check can leave a sell beyond its position.
+func TestBalanceSellBeyondPositionIs422(t *testing.T) {
+	s := newServer()
+	s.txs.rows[1] = domain.TxRecord{ID: 1, UserID: 1, PlatformID: 1, AssetID: 1, Kind: domain.TxBuy, Quantity: decimal.NewFromInt(7), Price: decimal.NewFromInt(1), Currency: domain.USD, ExecutedAt: time.Unix(1, 0)}
+	s.txs.rows[2] = domain.TxRecord{ID: 2, UserID: 1, PlatformID: 1, AssetID: 1, Kind: domain.TxSell, Quantity: decimal.NewFromInt(10), Price: decimal.NewFromInt(1), Currency: domain.USD, ExecutedAt: time.Unix(2, 0)}
+	r := s.do("GET", "/api/v1/balance", "")
+	if r.Code != 422 || !strings.Contains(r.Body.String(), "disponible 7, pedido 10") {
+		t.Fatal(r.Code, r.Body)
+	}
+}
+
 func TestBalanceScopedPrice(t *testing.T) {
 	s := newServer()
 	one := decimal.NewFromInt(1)

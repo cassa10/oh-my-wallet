@@ -716,3 +716,124 @@ func TestPriceSourceIsAlwaysManual(t *testing.T) {
 		t.Errorf("delete: %v", err)
 	}
 }
+
+// tradeOf is a trade of platform 1 and asset 1 on a day of May 2026.
+func tradeOf(kind domain.TxKind, qty string, day int) domain.TxRecord {
+	r := validTx()
+	r.Kind, r.Quantity, r.ExecutedAt = kind, dec(qty), time.Date(2026, 5, day, 12, 0, 0, 0, time.UTC)
+	return r
+}
+
+func TestCreateSellIsCheckedAgainstPosition(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxBuy, "7", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "10", 2)); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("sell 10 of 7: err = %v, want ErrSellExceedsPosition", err)
+	}
+	if len(e.txs.rows) != 1 {
+		t.Fatalf("stored %d rows after the rejected sell, want 1", len(e.txs.rows))
+	}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "7", 2)); err != nil {
+		t.Fatalf("sell 7 of 7: %v", err)
+	}
+}
+
+// The stored row gets the largest id, so a sell at the executed_at of its buy comes after it.
+func TestCreateSellAtSameTimeAsBuy(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxBuy, "10", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "10", 1)); err != nil {
+		t.Fatalf("sell at the executed_at of its buy: %v", err)
+	}
+}
+
+func TestUpdateSellIsCheckedAgainstPosition(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxBuy, "7", 1)); err != nil {
+		t.Fatal(err)
+	}
+	sell, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "5", 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := sell
+	edit.Quantity = dec("10")
+	if _, err := e.UpdateTransaction(ctx, 1, edit); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("update sell to 10 of 7: err = %v, want ErrSellExceedsPosition", err)
+	}
+	if !e.txs.rows[sell.ID].Quantity.Equal(dec("5")) {
+		t.Fatalf("stored quantity = %s, want 5", e.txs.rows[sell.ID].Quantity)
+	}
+}
+
+func TestUpdateBuyLeavingSellIsRejected(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	buy, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxBuy, "7", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "7", 2)); err != nil {
+		t.Fatal(err)
+	}
+	moved := buy
+	moved.AssetID = 2
+	if _, err := e.UpdateTransaction(ctx, 1, moved); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("move the buy to asset 2: err = %v, want ErrSellExceedsPosition", err)
+	}
+	turned := buy
+	turned.Kind = domain.TxDeposit
+	if _, err := e.UpdateTransaction(ctx, 1, turned); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("turn the buy into a deposit: err = %v, want ErrSellExceedsPosition", err)
+	}
+	if stored := e.txs.rows[buy.ID]; stored.AssetID != 1 || stored.Kind != domain.TxBuy {
+		t.Fatalf("stored %+v after the rejected updates, want the buy untouched", stored)
+	}
+}
+
+func TestDeleteBuyLeavingSellIsRejected(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	buy, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxBuy, "7", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sell, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "7", 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DeleteTransaction(ctx, 1, buy.ID); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("delete the buy: err = %v, want ErrSellExceedsPosition", err)
+	}
+	if _, ok := e.txs.rows[buy.ID]; !ok {
+		t.Fatal("buy deleted despite the rejection")
+	}
+	if err := e.DeleteTransaction(ctx, 1, sell.ID); err != nil {
+		t.Fatalf("delete the sell: %v", err)
+	}
+	if err := e.DeleteTransaction(ctx, 1, buy.ID); err != nil {
+		t.Fatalf("delete the buy after its sell: %v", err)
+	}
+}
+
+func TestOpeningIsTheFirstLotOfThePosition(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	e.openings.rows = []domain.Opening{{
+		UserID: 1, PlatformID: 1, AssetID: 1, Quantity: dec("5"), CostCurrency: domain.USD,
+		AsOf: time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC),
+	}}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "6", 1)); !errors.Is(err, domain.ErrSellExceedsPosition) {
+		t.Fatalf("sell 6 of an opening of 5: err = %v, want ErrSellExceedsPosition", err)
+	}
+	if _, err := e.CreateTransaction(ctx, 1, tradeOf(domain.TxSell, "5", 1)); err != nil {
+		t.Fatalf("sell 5 of an opening of 5: %v", err)
+	}
+}
