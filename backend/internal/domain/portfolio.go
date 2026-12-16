@@ -322,3 +322,11 @@ type PriceRepo interface {
 	Update(ctx context.Context, p Price) error
 	Delete(ctx context.Context, userID, id int64) error
 }
+
+// OpeningRepo persists the openings of a user. Apply stores the upserts and the prices
+// in one transaction: all of them or none. It returns ErrConflict when a platform or an
+// asset of them does not exist (foreign key).
+type OpeningRepo interface {
+	List(ctx context.Context, userID int64) ([]Opening, error)
+	Apply(ctx context.Context, userID int64, upserts []Opening, prices []Price) error
+}

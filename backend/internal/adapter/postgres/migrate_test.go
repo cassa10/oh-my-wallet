@@ -29,9 +29,10 @@ func TestSchemaConstraints(t *testing.T) {
 	}
 	sub := strings.NewReplacer("{platform}", fmt.Sprint(platform), "{asset}", fmt.Sprint(asset), "{user2}", fmt.Sprint(user2)).Replace
 	const (
-		txHead = `INSERT INTO transactions (user_id, platform_id, asset_id, side, quantity, price, currency, executed_at`
-		fk     = "23503"
-		check  = "23514"
+		txHead   = `INSERT INTO transactions (user_id, platform_id, asset_id, side, quantity, price, currency, executed_at`
+		openHead = `INSERT INTO opening_positions (user_id, platform_id, asset_id, quantity, average_cost, cost_currency, as_of, source`
+		fk       = "23503"
+		check    = "23514"
 	)
 	bad := []struct{ name, sql, code string }{
 		{"platform of another user", txHead + `) VALUES ({user2}, {platform}, {asset}, 'buy', 1, 10, 'USD', now())`, fk},
@@ -49,6 +50,12 @@ func TestSchemaConstraints(t *testing.T) {
 		{"price empty source", `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES (1, {asset}, 1, 'USD', '', now())`, check},
 		{"price without user", `INSERT INTO prices (asset_id, price, currency, source, quoted_at) VALUES ({asset}, 1, 'USD', 'manual', now())`, "23502"},
 		{"price of unknown user", `INSERT INTO prices (user_id, asset_id, price, currency, source, quoted_at) VALUES (999999, {asset}, 1, 'USD', 'manual', now())`, fk},
+		{"opening of another user's platform", openHead + `) VALUES ({user2}, {platform}, {asset}, 1, 4, 'ARS', '2026-12-01', 'balanz')`, fk},
+		{"opening zero quantity", openHead + `) VALUES (1, {platform}, {asset}, 0, 4, 'ARS', '2026-12-01', 'balanz')`, check},
+		{"opening negative cost", openHead + `) VALUES (1, {platform}, {asset}, 1, -1, 'ARS', '2026-12-01', 'balanz')`, check},
+		{"opening cost currency", openHead + `) VALUES (1, {platform}, {asset}, 1, 4, 'EUR', '2026-12-01', 'balanz')`, check},
+		{"opening empty source", openHead + `) VALUES (1, {platform}, {asset}, 1, 4, 'ARS', '2026-12-01', '')`, check},
+		{"opening without as_of", `INSERT INTO opening_positions (user_id, platform_id, asset_id, quantity, cost_currency, source) VALUES (1, {platform}, {asset}, 1, 'ARS', 'balanz')`, "23502"},
 	}
 	for _, tt := range bad {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,6 +70,7 @@ func TestSchemaConstraints(t *testing.T) {
 	good := []string{
 		txHead + `, fx_mep_buy, fx_mep_sell, fx_mep_source) VALUES (1, {platform}, {asset}, 'buy', 1.5, 0, 'USD', now(), 1100, 1110, 'src')`,
 		`INSERT INTO assets (ticker, kind, currency, cedear_ratio) VALUES ('C', 'cedear', 'ARS', 10)`,
+		openHead + `) VALUES (1, {platform}, {asset}, 1, NULL, 'ARS', '2026-12-01', 'balanz')`, // NULL cost is allowed
 	}
 	for _, q := range good {
 		if _, err := pool.Exec(ctx, sub(q)); err != nil {
@@ -107,13 +115,15 @@ func TestMigrationsDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reverting only 00003 catches indexes/constraints the Down forgets,
-	// which DownTo(0) hides by dropping the tables.
-	if _, err := p.DownTo(ctx, 2); err != nil {
-		t.Fatalf("down 00003: %v", err)
-	}
-	if _, err := p.Up(ctx); err != nil {
-		t.Fatalf("up after down 00003: %v", err)
+	// Reverting only 00004, then 00003 and 00004, catches indexes/constraints the Down
+	// forgets, which DownTo(0) hides by dropping the tables.
+	for _, version := range []int64{3, 2} {
+		if _, err := p.DownTo(ctx, version); err != nil {
+			t.Fatalf("down to %d: %v", version, err)
+		}
+		if _, err := p.Up(ctx); err != nil {
+			t.Fatalf("up after down to %d: %v", version, err)
+		}
 	}
 	if _, err := p.DownTo(ctx, 0); err != nil {
 		t.Fatalf("down: %v", err)

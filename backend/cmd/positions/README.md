@@ -23,3 +23,5 @@ docker @opts -compare /datos/anterior.csv /datos/actual.csv
 ```
 
 Usá PowerShell 7.4 o superior para preservar UTF-8 al redirigir la salida. El último comando requiere un CSV anterior. El conversor soporta la primera hoja del formato XLSX de Balanz documentado en [#4](https://github.com/cassa10/oh-my-wallet/issues/4), con texto directo en las celdas y fechas día/mes/año. Verifica el encabezado y concilia nominales × precio con valor actual a dos decimales. Si el broker informa precios por lote, normalizalos antes de importar. Para otro broker generá directamente el CSV común.
+
+Para cargar estas tenencias como aperturas de la API, enviá el CSV a `POST /api/v1/openings/import` con `Content-Type: text/csv`; sin `?apply=true` solo simula. Decisiones en [ADR 0001](../../../docs/decisions/0001-tenencia-inicial-balanz.md).

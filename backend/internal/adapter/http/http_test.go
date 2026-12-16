@@ -207,18 +207,22 @@ func (fakeFX) At(_ context.Context, kind domain.FXKind, _ time.Time, _ time.Dura
 type server struct {
 	router    chi.Router
 	platforms *fakePlatforms
+	assets    *fakeAssets
 	txs       *fakeTxs
+	openings  *fakeOpenings
 }
 
 func newServer() *server {
 	s := &server{
 		platforms: &fakePlatforms{rows: map[int64]domain.Platform{}},
+		assets:    &fakeAssets{rows: map[int64]domain.Asset{}},
 		txs:       &fakeTxs{rows: map[int64]domain.TxRecord{}},
+		openings:  &fakeOpenings{},
 	}
 	s.router = chi.NewRouter()
 	Mount(s.router, &usecase.Portfolio{
 		Platforms: s.platforms, Transactions: s.txs, FX: fakeFX{},
-		Assets: &fakeAssets{rows: map[int64]domain.Asset{}}, Prices: &fakePrices{rows: map[int64]domain.Price{}},
+		Assets: s.assets, Prices: &fakePrices{rows: map[int64]domain.Price{}}, Openings: s.openings,
 	})
 	return s
 }

@@ -265,6 +265,7 @@ type env struct {
 	txs       *memTxs
 	prices    *memPrices
 	fx        *memFX
+	openings  *memOpenings
 }
 
 func newEnv() *env {
@@ -274,8 +275,9 @@ func newEnv() *env {
 		txs:       &memTxs{rows: map[int64]domain.TxRecord{}},
 		prices:    &memPrices{rows: map[int64]domain.Price{}},
 		fx:        &memFX{quotes: map[domain.FXKind]domain.FXQuote{}, errs: map[domain.FXKind]error{}},
+		openings:  &memOpenings{},
 	}
-	e.Portfolio = &Portfolio{Platforms: e.platforms, Assets: e.assets, Transactions: e.txs, Prices: e.prices, FX: e.fx}
+	e.Portfolio = &Portfolio{Platforms: e.platforms, Assets: e.assets, Transactions: e.txs, Prices: e.prices, FX: e.fx, Openings: e.openings}
 	return e
 }
 

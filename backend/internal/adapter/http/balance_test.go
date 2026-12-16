@@ -77,7 +77,7 @@ func TestBalanceIgnoresOtherUsersNewerPrice(t *testing.T) {
 		1: {ID: 1, UserID: 1, AssetID: 1, Currency: domain.USD, Price: one, QuotedAt: time.Unix(1, 0)},
 		2: {ID: 2, UserID: 2, AssetID: 1, Currency: domain.USD, Price: decimal.NewFromInt(99), QuotedAt: time.Unix(2, 0)},
 	}}
-	p := usecase.Portfolio{Transactions: txs, Prices: prices, FX: fakeFX{}}
+	p := usecase.Portfolio{Transactions: txs, Prices: prices, FX: fakeFX{}, Openings: &fakeOpenings{}}
 	b, err := p.Balance(context.Background(), 1)
 	if err != nil || len(b.Positions) != 1 || b.Positions[0].Price == nil || b.Positions[0].Price.ID != 1 {
 		t.Fatalf("unexpected user-scoped balance: %+v, err: %v", b, err)

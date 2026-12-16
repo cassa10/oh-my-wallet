@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/cassa10/oh-my-wallet/backend/internal/adapter/positionscsv"
 )
 
 type cell struct {
@@ -42,7 +44,7 @@ func convert(z *zip.Reader, platform string, out io.Writer) error {
 	}
 	var buffer bytes.Buffer
 	writer := csv.NewWriter(&buffer)
-	if err := writer.Write(header); err != nil {
+	if err := writer.Write(positionscsv.Header); err != nil {
 		return err
 	}
 	for i, r := range s.Rows {
@@ -69,14 +71,14 @@ func convert(z *zip.Reader, platform string, out io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("fila %d: fecha inválida", i+1)
 		}
-		p, err := parse([]string{platform, cols[0], kind, cols[3], currency, cols[8], cols[5], date.Format(time.DateOnly)})
+		p, err := positionscsv.Parse([]string{platform, cols[0], kind, cols[3], currency, cols[8], cols[5], date.Format(time.DateOnly)})
 		if err != nil {
 			return fmt.Errorf("fila %d: %w", i+1, err)
 		}
-		if !unsigned.MatchString(cols[9]) || !p.value().Round(2).Equal(decimal.RequireFromString(cols[9]).Round(2)) {
+		if !positionscsv.Unsigned.MatchString(cols[9]) || !p.Value().Round(2).Equal(decimal.RequireFromString(cols[9]).Round(2)) {
 			return fmt.Errorf("fila %d: revisar valor actual y unidad de precio", i+1)
 		}
-		if err := writer.Write(p.fields()); err != nil {
+		if err := writer.Write(p.Fields()); err != nil {
 			return err
 		}
 	}
@@ -84,7 +86,7 @@ func convert(z *zip.Reader, platform string, out io.Writer) error {
 	if err := writer.Error(); err != nil {
 		return err
 	}
-	if _, err := readCSV(bytes.NewReader(buffer.Bytes())); err != nil {
+	if _, err := positionscsv.Read(bytes.NewReader(buffer.Bytes())); err != nil {
 		return err
 	}
 	_, err = io.Copy(out, &buffer)
