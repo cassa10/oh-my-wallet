@@ -65,6 +65,18 @@ func TestBalanceSellBeyondPositionIs422(t *testing.T) {
 	}
 }
 
+func TestBalancePositionSales(t *testing.T) {
+	s := newServer()
+	s.txs.rows[1] = domain.TxRecord{ID: 1, UserID: 1, PlatformID: 1, AssetID: 1, Kind: domain.TxBuy, Quantity: decimal.NewFromInt(10), Price: decimal.NewFromInt(1), Currency: domain.USD, ExecutedAt: time.Unix(1, 0)}
+	s.txs.rows[2] = domain.TxRecord{ID: 2, UserID: 1, PlatformID: 1, AssetID: 1, Kind: domain.TxSell, Quantity: decimal.NewFromInt(3), Price: decimal.NewFromInt(1), Currency: domain.USD, ExecutedAt: time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)}
+	s.txs.rows[3] = domain.TxRecord{ID: 3, UserID: 1, PlatformID: 1, AssetID: 2, Kind: domain.TxBuy, Quantity: decimal.NewFromInt(1), Price: decimal.NewFromInt(1), Currency: domain.USD, ExecutedAt: time.Unix(1, 0)}
+	r := s.do("GET", "/api/v1/balance", "")
+	body := r.Body.String()
+	if r.Code != 200 || !strings.Contains(body, `"sales":[{"executed_at":"2026-12-05T15:00:00Z","quantity":"3","remaining":"7"}]`) || !strings.Contains(body, `"sales":[]`) {
+		t.Fatal(r.Code, body)
+	}
+}
+
 func TestBalanceScopedPrice(t *testing.T) {
 	s := newServer()
 	one := decimal.NewFromInt(1)

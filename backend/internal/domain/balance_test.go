@@ -75,6 +75,10 @@ func TestBalanceDatesAndReopening(t *testing.T) {
 	if h.CostCurrency != USD || h.AvgCost == nil || !h.AvgCost.Equal(d("3")) || h.Price.ID != 1 {
 		t.Fatal(h)
 	}
+	// Sales survive the sell-to-zero reset.
+	if len(h.Sales) != 2 || !h.Sales[0].Remaining.Equal(d("1")) || !h.Sales[1].Remaining.IsZero() {
+		t.Fatal(h.Sales)
+	}
 	if b.Totals[FXMEP].USD == nil || !b.Totals[FXMEP].USD.IsZero() {
 		t.Fatal("zero price treated as missing")
 	}
@@ -138,4 +142,41 @@ func TestSellExceedsErrorCarriesQuantities(t *testing.T) {
 	opening := Opening{PlatformID: 1, AssetID: 1, Quantity: d("5"), AverageCost: &cost, CostCurrency: ARS, AsOf: time.Unix(0, 0)}
 	_, err = CalcBalance([]Opening{opening}, []TxRecord{sell("6")}, nil, nil)
 	check(err, "5", "6")
+}
+
+func TestBalanceSales(t *testing.T) {
+	cost := d("4")
+	opening := Opening{PlatformID: 1, AssetID: 1, Quantity: d("10"), AverageCost: &cost, CostCurrency: ARS, AsOf: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	trade := func(k TxKind, q string, day int) TxRecord {
+		return TxRecord{PlatformID: 1, AssetID: 1, Kind: k, Quantity: d(q), Price: d("5"), Currency: ARS, ExecutedAt: time.Date(2026, 12, day, 15, 0, 0, 0, time.UTC)}
+	}
+	sale := func(day int, q, remaining string) Sale {
+		return Sale{Date: time.Date(2026, 12, day, 15, 0, 0, 0, time.UTC), Quantity: d(q), Remaining: d(remaining)}
+	}
+	check := func(rows []TxRecord, want ...Sale) {
+		t.Helper()
+		b, err := CalcBalance([]Opening{opening}, rows, nil, nil)
+		if err != nil || len(b.Positions) != 1 {
+			t.Fatal(b, err)
+		}
+		got := b.Positions[0].Sales
+		if len(got) != len(want) {
+			t.Fatalf("sales = %+v, want %+v", got, want)
+		}
+		for i := range want {
+			if !got[i].Date.Equal(want[i].Date) || !got[i].Quantity.Equal(want[i].Quantity) || !got[i].Remaining.Equal(want[i].Remaining) {
+				t.Fatalf("sales = %+v, want %+v", got, want)
+			}
+		}
+	}
+	check(nil)
+	check([]TxRecord{trade(TxSell, "3", 5)}, sale(5, "3", "7"))
+	check([]TxRecord{trade(TxSell, "3", 5), trade(TxBuy, "2", 6), trade(TxSell, "4", 7)}, sale(5, "3", "7"), sale(7, "4", "5"))
+
+	// An opening without cost keeps its sales too.
+	unknown := Opening{PlatformID: 1, AssetID: 1, Quantity: d("10"), CostCurrency: ARS, AsOf: opening.AsOf}
+	b, err := CalcBalance([]Opening{unknown}, []TxRecord{trade(TxSell, "3", 5)}, nil, nil)
+	if err != nil || len(b.Positions) != 1 || len(b.Positions[0].Sales) != 1 || !b.Positions[0].Sales[0].Remaining.Equal(d("7")) {
+		t.Fatal(b, err)
+	}
 }

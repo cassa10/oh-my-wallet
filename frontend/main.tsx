@@ -147,12 +147,19 @@ function Positions({v,data,unit}:ViewProps){
         <button aria-pressed={platforms} onClick={()=>setPlatforms(true)}>Plataformas</button>
       </div>
       {platforms?<Distribution v={v} unit={unit} platforms={data.platforms}/>:v.positions.map(p=>
-        <div className="position" key={p.platform_id+'-'+p.asset_id}>
-          <strong>{nameOf(data.assets,p.asset_id)}<small>{nameOf(data.platforms,p.platform_id)}</small></strong>
-          <span>{kinds[p.kind]}<small>Cantidad · {p.quantity}</small></span>
-          <span>Costo medio<small>{p.cost_currency} {money(p.average_cost)}</small></span>
-          <b>{amount(v,unit,p.value)}</b>
-        </div>)}
+        <details key={p.platform_id+'-'+p.asset_id}>
+          <summary className="position">
+            <strong>{nameOf(data.assets,p.asset_id)}<small>{nameOf(data.platforms,p.platform_id)}</small></strong>
+            <span>{kinds[p.kind]}<small>Cantidad · {p.quantity}</small></span>
+            <span>Costo medio<small>{p.cost_currency} {money(p.average_cost)}</small></span>
+            <b>{amount(v,unit,p.value)}<small>{p.weight===null?'—':p.weight.toLocaleString('es-AR')+' %'}</small></b>
+          </summary>
+          <div className="sales">
+            {p.sales.length?[...p.sales].reverse().map((s,i)=><div className="spread" key={i}>
+              <span>{day(s.executed_at)}</span><span>Vendidas {s.quantity}</span><span>Quedan {s.remaining}</span>
+            </div>):<small>Sin ventas registradas.</small>}
+          </div>
+        </details>)}
     </section>}
   </>
 }

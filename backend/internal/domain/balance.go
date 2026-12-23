@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -14,6 +15,14 @@ type Holding struct {
 	AvgCost             *decimal.Decimal
 	CostCurrency        Currency
 	Price               *Price
+	Sales               []Sale
+}
+
+// Sale is a sell of a position: the units sold and the units left after it.
+type Sale struct {
+	Date      time.Time
+	Quantity  decimal.Decimal
+	Remaining decimal.Decimal
 }
 type Cash struct {
 	PlatformID int64
@@ -158,6 +167,7 @@ func (e *SellExceedsError) Unwrap() error { return ErrSellExceedsPosition }
 // is still open, retains units but has no comparable average cost until fully sold.
 func holding(txs []Transaction, unknownCost bool) (Holding, error) {
 	var qty decimal.Decimal
+	var sales []Sale
 	start := 0
 	for i, t := range txs {
 		before := qty
@@ -169,19 +179,22 @@ func holding(txs []Transaction, unknownCost bool) (Holding, error) {
 		if qty.IsNegative() {
 			return Holding{}, &SellExceedsError{Available: before, Requested: t.Quantity}
 		}
+		if t.Side == Sell {
+			sales = append(sales, Sale{Date: t.Date, Quantity: t.Quantity, Remaining: qty})
+		}
 		if qty.IsZero() {
 			start = i + 1
 		}
 	}
 	if unknownCost && start == 0 {
-		return Holding{Quantity: qty}, nil
+		return Holding{Quantity: qty, Sales: sales}, nil
 	}
 	p, err := CalcPosition(txs[start:])
 	if err == ErrMixedCurrency {
-		return Holding{Quantity: qty}, nil
+		return Holding{Quantity: qty, Sales: sales}, nil
 	}
 	if err != nil {
 		return Holding{}, err
 	}
-	return Holding{Quantity: p.Quantity, AvgCost: &p.AvgCost, CostCurrency: p.Currency}, nil
+	return Holding{Quantity: p.Quantity, AvgCost: &p.AvgCost, CostCurrency: p.Currency, Sales: sales}, nil
 }

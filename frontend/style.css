@@ -77,8 +77,10 @@ aside h2{margin-bottom:4px}
 .tabs{margin-top:22px}
 .tabs button{min-width:145px}
 .tabs [aria-pressed=true]{background:#0078ed;color:white}
-.position{grid-template-columns:1.3fr 1fr 1fr 1fr}
+.position{grid-template-columns:1.3fr 1fr 1fr 1fr 14px}
 .position b{text-align:right}
+summary.position{border-bottom:0}
+.sales{display:grid;gap:8px;padding:0 0 16px}
 small{font-weight:400}
 .filters{margin:20px 0;flex-wrap:wrap}
 .filters input{flex:1;min-width:180px}
@@ -164,7 +166,8 @@ dialog{scrollbar-width:thin;scrollbar-color:var(--line) var(--card)}
   .group b{text-align:right}
   .tabs{margin-top:15px}
   .tabs button{flex:1;min-width:0}
-  .position{grid-template-columns:1fr 1fr;gap:10px}
+  .position{grid-template-columns:1fr 1fr 14px;gap:10px;font-size:15px}
+  .position::after{grid-column:3;grid-row:1/span 2}
   .position span:nth-child(2){text-align:right}
   .filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:14px 0}
   .filters input,.filters select{min-width:0;padding:8px;font-size:14px;width:100%}

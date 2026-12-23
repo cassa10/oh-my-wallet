@@ -30,6 +30,10 @@ function sum(items: Amount[]): Amount {
   return items.reduce<Amount>((a,b) => a === null || b === null ? null : a+b, 0n)
 }
 
+function percent(value:Amount, total:Amount) {
+  return total && value!==null ? Number((value*10000n + total/2n)/total)/100 : null
+}
+
 export function portfolio(b:Balance, assets:Row[], unit:string, fx:string) {
   const rate = unit === 'ARS' ? b.fx[fx]?.buy : b.fx[fx]?.sell
   const prices = b.positions.map(p => p.price && product(p.quantity,p.price.price))
@@ -51,6 +55,7 @@ export function portfolio(b:Balance, assets:Row[], unit:string, fx:string) {
   }))
   const total = sum(positions.map(p=>p.value))
   const cash = sum(b.cash.map(c=>convert(c.amount,c.currency)))
+  const withWeight = positions.map(p=>({...p, weight:percent(p.value,total)}))
   function group(by:'kind'|'platform_id') {
     const groups = new Map<string,Amount[]>()
     for (const p of positions) {
@@ -63,11 +68,11 @@ export function portfolio(b:Balance, assets:Row[], unit:string, fx:string) {
       const category = by==='kind' ? categories[key] : undefined
       return {
         key, label:category?.label ?? 'Otros', color:category?.color ?? '#85a5cc', value,
-        weight:total && value!==null ? Number((value*10000n + total/2n)/total)/100 : null
+        weight:percent(value,total)
       }
     }).sort((a,b)=>a.value===b.value ? 0 : (a.value??-1n)>(b.value??-1n) ? -1 : 1)
   }
-  return { total, cash, scale, positions, classes:group('kind'), platforms:group('platform_id') }
+  return { total, cash, scale, positions:withWeight, classes:group('kind'), platforms:group('platform_id') }
 }
 
 export type Portfolio = ReturnType<typeof portfolio>

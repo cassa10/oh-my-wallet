@@ -6,7 +6,8 @@ export type Row = { id: number; [key: string]: string | number | object }
 export type Data = Record<Resource, Row[]>
 export type Balance = {
   positions: { platform_id: number; asset_id: number; quantity: string; average_cost: string | null;
-    cost_currency: string; price: { price: string; currency: string } | null }[]
+    cost_currency: string; price: { price: string; currency: string } | null;
+    sales: { executed_at: string; quantity: string; remaining: string }[] }[]
   cash: { platform_id: number; currency: string; amount: string }[]
   totals: Record<string, Record<string, string | null>>
   fx: Record<string, { buy: string; sell: string; source: string; quoted_at: string }>
