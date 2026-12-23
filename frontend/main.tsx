@@ -152,7 +152,7 @@ function Positions({v,data,unit}:ViewProps){
             <strong>{nameOf(data.assets,p.asset_id)}<small>{nameOf(data.platforms,p.platform_id)}</small></strong>
             <span>{kinds[p.kind]}<small>Cantidad · {p.quantity}</small></span>
             <span>Costo medio<small>{p.cost_currency} {money(p.average_cost)}</small></span>
-            <b>{amount(v,unit,p.value)}</b>
+            <b>{amount(v,unit,p.value)}<small>{p.weight===null?'—':p.weight.toLocaleString('es-AR')+' %'}</small></b>
           </summary>
           <div className="sales">
             {p.sales.length?[...p.sales].reverse().map((s,i)=><div className="spread" key={i}>
