@@ -5,7 +5,7 @@ import type { Balance, Row } from './model.ts'
 
 const assets = [{id:1,kind:'stock'}, {id:2,kind:'bond'}]
 const holding = (id:number, price:string, currency:string) => ({
-  asset_id:id, platform_id:id, price:{price,currency}, quantity:'1', average_cost:null, cost_currency:''
+  asset_id:id, platform_id:id, price:{price,currency}, quantity:'1', average_cost:null, cost_currency:'', sales:[]
 })
 const balance:Balance = {
   positions:[holding(1,'2','USD'),holding(2,'3000','ARS')],

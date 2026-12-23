@@ -32,7 +32,11 @@ func getBalance(p *usecase.Portfolio) http.HandlerFunc {
 			} else {
 				missing = append(missing, map[string]any{"type": "price", "platform_id": h.PlatformID, "asset_id": h.AssetID})
 			}
-			positions = append(positions, map[string]any{"platform_id": h.PlatformID, "asset_id": h.AssetID, "quantity": h.Quantity, "average_cost": h.AvgCost, "cost_currency": h.CostCurrency, "price": price})
+			sales := []map[string]any{}
+			for _, s := range h.Sales {
+				sales = append(sales, map[string]any{"executed_at": s.Date.UTC(), "quantity": s.Quantity, "remaining": s.Remaining})
+			}
+			positions = append(positions, map[string]any{"platform_id": h.PlatformID, "asset_id": h.AssetID, "quantity": h.Quantity, "average_cost": h.AvgCost, "cost_currency": h.CostCurrency, "price": price, "sales": sales})
 		}
 		for _, c := range b.Cash {
 			cash = append(cash, map[string]any{"platform_id": c.PlatformID, "currency": c.Currency, "amount": c.Amount})
